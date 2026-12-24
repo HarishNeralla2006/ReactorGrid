@@ -62,20 +62,27 @@ jobs:
           cargo check --workspace --all-targets
           cargo build --release --workspace
 
-      - name: Run security test suite
+      - name: Run security test suite (full Linux kernel isolation enforced)
         env:
           REACTOR_CGROUP_ROOT: /sys/fs/cgroup/reactorgrid
           REACTOR_WORK_ROOT: /tmp/reactorgrid
+          REACTOR_REQUIRE_FULL_ISOLATION: "1"
         run: |
+          # Enter delegated supervisor leaf cgroup so this non-root process owns
+          # the lowest common ancestor (/sys/fs/cgroup/reactorgrid/cgroup.procs).
+          echo $$ | sudo tee /sys/fs/cgroup/reactorgrid/supervisor/cgroup.procs >/dev/null
           cargo test --workspace -- --nocapture
           echo "=== Orphan Check ==="
-          ls -la /sys/fs/cgroup/reactorgrid /tmp/reactorgrid || true
+          ls -la /sys/fs/cgroup/reactorgrid /tmp/reactorgrid
 
       - name: Run 200-job benchmark (worker + gateway + load_bench.py)
         env:
           REACTOR_CGROUP_ROOT: /sys/fs/cgroup/reactorgrid
           REACTOR_WORK_ROOT: /tmp/reactorgrid
         run: |
+          # Move current shell into delegated supervisor cgroup so reactor-worker
+          # inherits common-ancestor write rights for zero-sudo cgroup.procs attach.
+          echo $$ | sudo tee /sys/fs/cgroup/reactorgrid/supervisor/cgroup.procs >/dev/null
           ./target/release/reactor-worker --addr 127.0.0.1:50051 --workers 4 &
           WORKER_PID=$!
           ./target/release/reactor-gateway --addr 127.0.0.1:8080 --worker-url http://127.0.0.1:50051 --static-dir web/dist &
@@ -87,6 +94,10 @@ jobs:
           done
           echo "=== /v1/status ==="
           curl -fsS http://127.0.0.1:8080/v1/status
+          echo ""
+          echo "=== single audit probe ==="
+          curl -fsS -X POST http://127.0.0.1:8080/v1/execute -H "Content-Type: application/json" \
+            -d '{"language":"PYTHON","mode":"ONLINE_JUDGE","source_code":"print(42)","test_cases":[{"stdin":"","expected_stdout":"42"}]}'
           echo ""
           echo "=== load_bench.py ==="
           python3 bench/load_bench.py --url http://127.0.0.1:8080 --total 200 --concurrency 8 16

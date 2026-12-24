@@ -432,8 +432,10 @@ fn execute_job_blocking(job: ExecuteJob) -> ExecuteOutcome {
             }
         };
 
-        // Record honest per-layer isolation flags from the child telemetry pipe.
-        let cg_active = cg.as_ref().is_some_and(|c| c.is_fully_enforced());
+        // Record honest per-layer isolation flags from the child telemetry pipe
+        // and verify the child PID was genuinely attached to the leaf cgroup.
+        let cg_attached = cg.as_ref().is_some_and(|c| c.is_attached());
+        let cg_active = cg.as_ref().is_some_and(|c| c.is_fully_enforced()) && cg_attached;
         audit.namespaces_active = child.telemetry.namespaces_active;
         audit.ephemeral_fs_active = child.telemetry.ephemeral_fs_active;
         audit.seccomp_active = child.telemetry.seccomp_active;
@@ -451,7 +453,9 @@ fn execute_job_blocking(job: ExecuteJob) -> ExecuteOutcome {
                 audit_notes.push("seccomp-bpf inactive".to_string());
             }
             if let Some(ref c) = cg {
-                if !c.is_fully_enforced() {
+                if !cg_attached {
+                    audit_notes.push("cgroup.procs attach denied (worker must reside under delegated supervisor cgroup)".to_string());
+                } else if !c.is_fully_enforced() {
                     audit_notes.push(format!("cgroups partial: {}", c.detail));
                 }
             }

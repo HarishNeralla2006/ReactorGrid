@@ -22,6 +22,7 @@ pub mod platform {
     use std::fs;
     use std::io::Write;
     use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::time::{Duration, Instant};
 
     use nix::sys::signal::{self, Signal};
@@ -94,8 +95,11 @@ pub mod platform {
             .filter(|c| !subtree.iter().any(|s| s == c))
             .collect();
 
-        // Check actual write access by creating and removing a canary directory.
-        let canary = root.join(format!(".probe_{}", std::process::id()));
+        // Check actual write access by creating and removing a unique canary directory
+        // (avoids races when multiple tests probe concurrently within one process).
+        static PROBE_SEQ: AtomicU64 = AtomicU64::new(0);
+        let seq = PROBE_SEQ.fetch_add(1, Ordering::Relaxed);
+        let canary = root.join(format!(".probe_{}_{}", std::process::id(), seq));
         let writable = match fs::create_dir(&canary) {
             Ok(()) => {
                 let _ = fs::remove_dir(&canary);
@@ -167,6 +171,7 @@ pub mod platform {
     pub struct JobCgroup {
         path: PathBuf,
         cleaned: bool,
+        attached: AtomicBool,
         pub memory_enforced: bool,
         pub cpu_enforced: bool,
         pub pids_enforced: bool,
@@ -255,6 +260,7 @@ pub mod platform {
             Ok(Self {
                 path,
                 cleaned: false,
+                attached: AtomicBool::new(false),
                 memory_enforced,
                 cpu_enforced,
                 pids_enforced,
@@ -271,14 +277,22 @@ pub mod platform {
             self.memory_enforced && self.cpu_enforced && self.pids_enforced
         }
 
+        pub fn is_attached(&self) -> bool {
+            self.attached.load(Ordering::Acquire)
+        }
+
         pub fn add_pid(&self, pid: u32) -> Result<(), SandboxError> {
-            write_file_raw(&self.path.join("cgroup.procs"), &pid.to_string()).map_err(|e| {
+            let res = write_file_raw(&self.path.join("cgroup.procs"), &pid.to_string()).map_err(|e| {
                 SandboxError::Cgroup(format!(
                     "attach pid {pid} to {}: {}",
                     self.path.display(),
                     e
                 ))
-            })
+            });
+            if res.is_ok() {
+                self.attached.store(true, Ordering::Release);
+            }
+            res
         }
 
         pub fn read_memory_peak_kb(&self) -> u64 {
@@ -421,6 +435,9 @@ pub mod platform {
             ))
         }
         pub fn is_fully_enforced(&self) -> bool {
+            false
+        }
+        pub fn is_attached(&self) -> bool {
             false
         }
         pub fn add_pid(&self, _pid: u32) -> Result<(), SandboxError> {

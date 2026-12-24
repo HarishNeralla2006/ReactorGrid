@@ -42,6 +42,7 @@ for ctrl in cpu memory pids; do
 done
 
 mkdir -p "${DELEGATE_DIR}"
+mkdir -p "${DELEGATE_DIR}/supervisor"
 
 # Enable controllers inside the delegated reactorgrid parent cgroup.
 DELEGATE_SUBTREE="${DELEGATE_DIR}/cgroup.subtree_control"
@@ -52,14 +53,21 @@ for ctrl in cpu memory pids; do
   fi
 done
 
-# Delegate directory + control files so the non-root worker can create/delete
-# ephemeral leaf cgroups (job_<uuid>) and write limits.
+# Delegate parent + supervisor + cgroup.procs so a non-root worker running
+# inside ${DELEGATE_DIR}/supervisor owns the lowest common ancestor of
+# supervisor/ and job_<uuid>/ (required by cgroups v2 delegation rules).
 chown -R "${TARGET_USER}:${TARGET_GROUP}" "${DELEGATE_DIR}"
-chmod 775 "${DELEGATE_DIR}"
+chmod 775 "${DELEGATE_DIR}" "${DELEGATE_DIR}/supervisor"
+if [[ -f "${DELEGATE_DIR}/cgroup.procs" ]]; then
+  chown "${TARGET_USER}:${TARGET_GROUP}" "${DELEGATE_DIR}/cgroup.procs"
+  chmod 664 "${DELEGATE_DIR}/cgroup.procs"
+fi
 
 echo "[reactorgrid] Delegation complete!"
 echo "  Path:        ${DELEGATE_DIR}"
+echo "  Supervisor:  ${DELEGATE_DIR}/supervisor"
 echo "  Owner:       ${TARGET_USER}:${TARGET_GROUP}"
 echo "  Controllers: $(cat "${DELEGATE_DIR}/cgroup.controllers" 2>/dev/null || echo 'unavailable')"
 echo "  Subtree:     $(cat "${DELEGATE_DIR}/cgroup.subtree_control" 2>/dev/null || echo 'unavailable')"
 echo "  Export:      export REACTOR_CGROUP_ROOT=${DELEGATE_DIR}"
+echo "  Non-root:    echo \$\$ | sudo tee ${DELEGATE_DIR}/supervisor/cgroup.procs >/dev/null"

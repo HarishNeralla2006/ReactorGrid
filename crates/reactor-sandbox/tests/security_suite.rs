@@ -17,6 +17,11 @@ fn require_linux_kernel_isolation() -> bool {
     let caps = host_capabilities();
     if cfg!(target_os = "linux") && caps.full_isolation_available() {
         true
+    } else if std::env::var("REACTOR_REQUIRE_FULL_ISOLATION").as_deref() == Ok("1") {
+        panic!(
+            "REACTOR_REQUIRE_FULL_ISOLATION=1 but kernel isolation is unavailable: {}",
+            caps.detail
+        );
     } else {
         eprintln!(
             "[security_suite] NOTE: Live kernel isolation tests require Linux with cgroups v2, namespaces, and seccomp ({}). Skipping live sandbox execution.",
@@ -97,8 +102,10 @@ int main() {
     assert_eq!(cpp.stdout.trim(), "42");
     assert_eq!(cpp.reward_score, 1.0);
     assert!(cpp.isolation_audit.namespaces_active);
-    assert!(cpp.isolation_audit.cgroup_v2_active);
+    assert!(cpp.isolation_audit.cgroup_v2_active, "audit: {:?}", cpp.isolation_audit);
     assert!(cpp.isolation_audit.seccomp_active);
+    assert!(cpp.isolation_audit.ephemeral_fs_active);
+    assert!(cpp.peak_memory_kb > 0, "expected real cgroups v2 peak_memory_kb > 0");
 
     let py = execute_job(ExecuteJob {
         job_id: "sec-valid-py".into(),
