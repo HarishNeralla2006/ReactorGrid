@@ -1,0 +1,21 @@
+[package]
+name = "reactor-worker"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "reactor-worker"
+path = "src/main.rs"
+
+[dependencies]
+reactor-proto = { workspace = true }
+reactor-sandbox = { workspace = true }
+tokio = { workspace = true }
+tonic = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+dashmap = { workspace = true }
+uuid = { workspace = true }
+clap = { workspace = true }
+anyhow = { workspace = true }

@@ -1,0 +1,60 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100%;
+    background-color: #080b0f;
+    color: #e2e8f0;
+  }
+
+  /* Industrial slim dark scrollbars */
+  ::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+  }
+  ::-webkit-scrollbar-track {
+    background: #0a0f16;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #233041;
+    border-radius: 4px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #33465e;
+  }
+}
+
+.reactor-grid-bg {
+  background-image:
+    linear-gradient(rgba(6, 182, 212, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(6, 182, 212, 0.03) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+.tok-kw {
+  color: #38bdf8;
+  font-weight: 500;
+}
+.tok-type {
+  color: #2dd4bf;
+}
+.tok-str {
+  color: #a7f3d0;
+}
+.tok-num {
+  color: #fbbf24;
+}
+.tok-cmt {
+  color: #64748b;
+  font-style: italic;
+}
+.tok-pre {
+  color: #c084fc;
+}
+.tok-fn {
+  color: #67e8f9;
+}

@@ -1,0 +1,157 @@
+syntax = "proto3";
+
+package reactor;
+
+enum Language {
+  CPP = 0;
+  PYTHON = 1;
+  RUST = 2;
+}
+
+enum ExecutionMode {
+  ONLINE_JUDGE = 0;
+  RL_VERIFIER = 1;
+}
+
+enum Verdict {
+  ACCEPTED = 0;
+  WRONG_ANSWER = 1;
+  TIME_LIMIT_EXCEEDED = 2;
+  MEMORY_LIMIT_EXCEEDED = 3;
+  RUNTIME_ERROR = 4;
+  COMPILE_ERROR = 5;
+  SECURITY_VIOLATION = 6;
+  INTERNAL_ERROR = 7;
+}
+
+enum WorkerState {
+  WORKER_IDLE = 0;
+  WORKER_COMPILING = 1;
+  WORKER_RUNNING = 2;
+  WORKER_TEARDOWN = 3;
+}
+
+message ResourceLimits {
+  uint32 time_limit_ms = 1;
+  uint32 memory_limit_mb = 2;
+  uint32 cpu_quota_pct = 3;
+  uint32 max_pids = 4;
+  uint32 max_output_bytes = 5;
+}
+
+message TestCase {
+  string stdin = 1;
+  string expected_stdout = 2;
+}
+
+message IsolationAudit {
+  bool namespaces_active = 1;
+  bool cgroup_v2_active = 2;
+  bool seccomp_active = 3;
+  bool ephemeral_fs_active = 4;
+  string detail = 5;
+}
+
+message ExecuteRequest {
+  string job_id = 1;
+  Language language = 2;
+  string source_code = 3;
+  repeated TestCase test_cases = 4;
+  ResourceLimits limits = 5;
+  ExecutionMode mode = 6;
+}
+
+message TestCaseResult {
+  uint32 index = 1;
+  Verdict verdict = 2;
+  uint32 exec_time_ms = 3;
+  uint64 peak_memory_kb = 4;
+  string stdout = 5;
+  string stderr = 6;
+  int32 exit_code = 7;
+  int32 signal = 8;
+}
+
+message ExecuteResponse {
+  string job_id = 1;
+  Verdict verdict = 2;
+  double reward_score = 3;
+  uint32 compile_time_ms = 4;
+  uint32 exec_time_ms = 5;
+  uint32 teardown_time_ms = 6;
+  uint64 peak_memory_kb = 7;
+  string stdout = 8;
+  string stderr = 9;
+  int32 exit_code = 10;
+  int32 signal = 11;
+  string blocked_syscall = 12;
+  IsolationAudit isolation_audit = 13;
+  repeated TestCaseResult case_results = 14;
+}
+
+message BatchVerifyRequest {
+  string batch_id = 1;
+  repeated ExecuteRequest jobs = 2;
+}
+
+message BatchVerifyResponse {
+  string batch_id = 1;
+  repeated ExecuteResponse results = 2;
+  double pass_rate = 3;
+  double mean_reward = 4;
+  uint32 total_time_ms = 5;
+}
+
+message WorkerSlot {
+  uint32 slot_id = 1;
+  WorkerState state = 2;
+  string job_id = 3;
+  Language language = 4;
+  uint64 elapsed_ms = 5;
+  Verdict last_verdict = 6;
+  uint64 jobs_completed = 7;
+}
+
+message RecentExecution {
+  string job_id = 1;
+  Language language = 2;
+  ExecutionMode mode = 3;
+  Verdict verdict = 4;
+  double reward_score = 5;
+  uint32 compile_time_ms = 6;
+  uint32 exec_time_ms = 7;
+  uint32 teardown_time_ms = 8;
+  uint64 peak_memory_kb = 9;
+  string blocked_syscall = 10;
+  IsolationAudit isolation_audit = 11;
+  uint64 timestamp_ms = 12;
+}
+
+message PoolStatusRequest {}
+
+message PoolStatusResponse {
+  uint32 total_workers = 1;
+  uint32 busy_workers = 2;
+  uint64 jobs_total = 3;
+  uint64 accepted_total = 4;
+  uint64 rejected_total = 5;
+  uint64 security_violations_total = 6;
+  uint64 mle_total = 7;
+  uint64 tle_total = 8;
+  double throughput_eps = 9;
+  double teardown_p50_ms = 10;
+  double teardown_p95_ms = 11;
+  double teardown_p99_ms = 12;
+  string host_os = 13;
+  bool cgroup_v2_available = 14;
+  bool namespaces_available = 15;
+  bool seccomp_available = 16;
+  repeated WorkerSlot slots = 17;
+  repeated RecentExecution recent_executions = 18;
+}
+
+service ReactorWorker {
+  rpc Execute(ExecuteRequest) returns (ExecuteResponse);
+  rpc BatchVerify(BatchVerifyRequest) returns (BatchVerifyResponse);
+  rpc GetPoolStatus(PoolStatusRequest) returns (PoolStatusResponse);
+}

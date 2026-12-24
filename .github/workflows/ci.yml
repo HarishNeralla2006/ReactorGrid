@@ -1,0 +1,100 @@
+name: ReactorGrid CI (Ubuntu 24.04)
+
+on:
+  push:
+    branches: ["main", "master"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  web:
+    name: Web Dashboard (TypeScript + Vite)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+
+  rust-and-security-suite:
+    name: Rust Build, Linux Kernel Security Suite & Benchmark
+    runs-on: ubuntu-24.04
+    needs: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+
+      - name: Install build & sandbox runtime tools
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y --no-install-recommends \
+            build-essential g++ python3 protobuf-compiler pkg-config libssl-dev curl
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Inspect cgroups v2 & delegate subtree
+        run: |
+          uname -a
+          stat -fc %T /sys/fs/cgroup || true
+          cat /sys/fs/cgroup/cgroup.controllers || true
+          cat /sys/fs/cgroup/cgroup.subtree_control || true
+          sysctl kernel.unprivileged_userns_clone kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || true
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 2>/dev/null || true
+          chmod +x scripts/delegate_cgroup.sh
+          ./scripts/delegate_cgroup.sh "$(id -un)" || true
+
+      - name: Check & Build workspace (release)
+        run: |
+          cargo check --workspace --all-targets
+          cargo build --release --workspace
+
+      - name: Run security test suite
+        env:
+          REACTOR_CGROUP_ROOT: /sys/fs/cgroup/reactorgrid
+          REACTOR_WORK_ROOT: /tmp/reactorgrid
+        run: |
+          cargo test --workspace -- --nocapture
+          echo "=== Orphan Check ==="
+          ls -la /sys/fs/cgroup/reactorgrid /tmp/reactorgrid || true
+
+      - name: Run 200-job benchmark (worker + gateway + load_bench.py)
+        env:
+          REACTOR_CGROUP_ROOT: /sys/fs/cgroup/reactorgrid
+          REACTOR_WORK_ROOT: /tmp/reactorgrid
+        run: |
+          ./target/release/reactor-worker --addr 127.0.0.1:50051 --workers 4 &
+          WORKER_PID=$!
+          ./target/release/reactor-gateway --addr 127.0.0.1:8080 --worker-url http://127.0.0.1:50051 --static-dir web/dist &
+          GW_PID=$!
+          trap 'kill $GW_PID $WORKER_PID 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:8080/health >/dev/null && break
+            sleep 0.5
+          done
+          echo "=== /v1/status ==="
+          curl -fsS http://127.0.0.1:8080/v1/status
+          echo ""
+          echo "=== load_bench.py ==="
+          python3 bench/load_bench.py --url http://127.0.0.1:8080 --total 200 --concurrency 8 16
+
+  docker:
+    name: Docker Image Build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build production Docker image
+        run: docker build -t reactorgrid:ci .

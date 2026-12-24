@@ -1,0 +1,53 @@
+services:
+  reactor-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: reactorgrid:latest
+    container_name: reactorgrid-worker
+    command: ["reactor-worker", "--addr", "0.0.0.0:50051"]
+    # Host cgroup namespace + SYS_ADMIN allow creating ephemeral cgroups v2 leaf
+    # quotas and PID/NET/MNT/IPC/UTS namespaces. seccomp=unconfined lets inner
+    # sandboxes install their own strict seccomp-bpf filters without conflict.
+    cgroup: host
+    cap_add:
+      - SYS_ADMIN
+    security_opt:
+      - seccomp=unconfined
+      - apparmor=unconfined
+    tmpfs:
+      - /tmp/reactorgrid:rw,exec,nosuid,nodev,size=1g
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    environment:
+      REACTOR_WORKER_ADDR: "0.0.0.0:50051"
+      REACTOR_CGROUP_ROOT: "/sys/fs/cgroup/reactorgrid"
+      REACTOR_WORK_ROOT: "/tmp/reactorgrid"
+      RUST_LOG: "info"
+    ports:
+      - "50051:50051"
+    restart: unless-stopped
+
+  reactor-gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: reactorgrid:latest
+    container_name: reactorgrid-gateway
+    entrypoint: []
+    command: ["reactor-gateway"]
+    depends_on:
+      - reactor-worker
+    environment:
+      REACTOR_GATEWAY_ADDR: "0.0.0.0:8080"
+      REACTOR_WORKER_URL: "http://reactor-worker:50051"
+      REACTOR_STATIC_DIR: "/app/web/dist"
+      RUST_LOG: "info"
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    restart: unless-stopped

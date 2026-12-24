@@ -1,0 +1,33 @@
+# Rust
+/target
+**/*.rs.bk
+
+# Node / Web
+web/node_modules
+web/dist
+web/.vite
+*.log
+
+# Environment / local state
+.env
+.env.local
+*.pid
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE
+.vscode/
+.idea/
+
+# Python
+__pycache__/
+*.pyc
+
+# TypeScript build cache
+*.tsbuildinfo
+
+# Benchmark scratch output
+bench/results_*.json
