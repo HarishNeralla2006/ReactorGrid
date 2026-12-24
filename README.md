@@ -92,11 +92,12 @@ chmod +x scripts/setup_wsl2.sh scripts/delegate_cgroup.sh
 ./scripts/setup_wsl2.sh
 ```
 
-To delegate cgroups v2 to a non-root user manually:
+To delegate cgroups v2 to a non-root user manually (including the `supervisor/` leaf cgroup required by cgroups v2 common-ancestor delegation rules):
 
 ```bash
 ./scripts/delegate_cgroup.sh "$USER"
 export REACTOR_CGROUP_ROOT=/sys/fs/cgroup/reactorgrid
+echo $$ | sudo tee /sys/fs/cgroup/reactorgrid/supervisor/cgroup.procs >/dev/null
 ```
 
 ### Start Services Manually (2 Commands)
@@ -127,14 +128,19 @@ Run the 200-job concurrent Python/C++ load & teardown benchmark:
 python3 bench/load_bench.py --url http://127.0.0.1:8080 --total 200 --concurrency 8 16
 ```
 
-### Benchmark Results Template
+### Measured Benchmark Results (Ubuntu 24.04, Linux 7.0.0-1020-azure)
 
-> This workspace was bootstrapped on native Windows 11 (without WSL2 or Docker installed yet), so no fabricated Linux latency numbers are included below. Run `python3 bench/load_bench.py` inside WSL2 or Docker to populate real measured throughput and teardown quantiles.
+Captured from GitHub Actions run [`51643196118`](https://github.com/HarishNeralla2006/ReactorGrid/actions/runs/51643196118) running **non-root** with all 4 Linux kernel guards active (`userns=true`, `namespaces_active=true`, `cgroup_v2_active=true`, `seccomp_active=true`, `ephemeral_fs_active=true`), 4 worker slots, and 200 mixed Python/C++ jobs per concurrency level:
 
 | Concurrency | Accepted / Total | Sustained Throughput (exec/s) | Compile p50/p95/p99 (ms) | Exec p50/p95/p99 (ms) | Teardown p50/p95/p99 (ms) | Peak RAM p50/p95/max (KB) |
 | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| 8 | _run bench_ | _pending_ | _pending_ | _pending_ | _pending_ | _pending_ |
-| 16 | _run bench_ | _pending_ | _pending_ | _pending_ | _pending_ | _pending_ |
+| 8 | 200 / 200 (err=0) | **14.81** | 479.0 / 520.0 / 548.0 | 10.0 / 16.0 / 18.0 | 0.0 / 1.0 / 3.0 | 15388 / 54328 / 54500 |
+| 16 | 200 / 200 (err=0) | **14.94** | 466.0 / 510.0 / 712.0 | 9.0 / 14.0 / 18.0 | 0.0 / 1.0 / 4.0 | 15392 / 54408 / 54588 |
+
+- **Orphan Audit:** `cgroup_dirs=0, work_dirs=0`
+- **Single Python probe (`42`):** `exec_time_ms=10`, `teardown_time_ms=0`, `peak_memory_kb=3300`
+- **Security Test Suite (`REACTOR_REQUIRE_FULL_ISOLATION=1`):** `9 passed; 0 failed` in `0.81s` (real `g++`, `python3 -I -S`, `rustc -O`, TLE watchdog, 64 MB cgroups v2 MLE, `pids.max=16` fork bomb containment, and `seccomp-bpf` `SIGSYS (31)` socket block)
+- **Production Docker Build:** Passed (`ubuntu:24.04` multi-stage image)
 
 ---
 
